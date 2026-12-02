@@ -1,6 +1,5 @@
 import { PoolClient } from "pg";
-import { query } from "./db";
-import { enqueue } from "./queue";
+import { query, withTx } from "./db";
 
 export async function writeAudit(
   client: PoolClient | null,
@@ -33,6 +32,11 @@ export async function writeAudit(
   else await query(sql, params);
 }
 
+/**
+ * Persist the activity event and its realtime outbox message atomically.
+ * A worker can publish the outbox row later even if the API process stops
+ * immediately after this function returns.
+ */
 export async function writeActivity(
   organisationId: string,
   actorId: string | null,
@@ -41,17 +45,18 @@ export async function writeActivity(
   action: string,
   payload: unknown = {}
 ) {
-  const res = await query(
-    `INSERT INTO activity_events (organisation_id, actor_id, entity_type, entity_id, action, payload)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [organisationId, actorId, entityType, entityId, action, JSON.stringify(payload)]
-  );
-  await enqueue("outbox", {
-    topic: "activity.created",
-    organisationId,
-    payload: res.rows[0],
+  return withTx(async (client) => {
+    const res = await client.query(
+      `INSERT INTO activity_events (organisation_id, actor_id, entity_type, entity_id, action, payload)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [organisationId, actorId, entityType, entityId, action, JSON.stringify(payload)]
+    );
+    await client.query(
+      `INSERT INTO outbox (topic, payload) VALUES ($1,$2)`,
+      ["activity.created", JSON.stringify({ organisationId, payload: res.rows[0] })]
+    );
+    return res.rows[0];
   });
-  return res.rows[0];
 }
 
 export async function enqueueOutbox(topic: string, payload: unknown) {
