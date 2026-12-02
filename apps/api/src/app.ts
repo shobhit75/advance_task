@@ -43,7 +43,8 @@ export function createApp() {
   app.use("/v1/docs", swaggerUi.serve, swaggerUi.setup(openapi));
   app.get("/v1/openapi.json", (_req, res) => res.json(openapi));
 
-  // Shared Redis limits apply across all API replicas.
+  // Shared Redis limits apply across all API replicas, including sensitive routes.
+  app.use("/v1", rateLimit({ name: "api", limit: 300, windowMs: 60 * 1000 }));
   app.use("/v1/auth/login", rateLimit({ name: "login", limit: 10, windowMs: 15 * 60 * 1000 }));
   app.use("/v1/auth/refresh", rateLimit({ name: "refresh", limit: 30, windowMs: 15 * 60 * 1000 }));
   app.use("/v1/invitations", rateLimit({ name: "invitations", limit: 20, windowMs: 15 * 60 * 1000 }));
