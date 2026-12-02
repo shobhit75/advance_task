@@ -23,15 +23,15 @@ export function getQueue(name: string) {
   return q;
 }
 
+/**
+ * Enqueue is deliberately strict: a caller must never treat a Redis/BullMQ
+ * failure as a successfully published event. Outbox callers rely on rejection
+ * to leave the database row pending for a later retry.
+ */
 export async function enqueue(name: string, data: unknown, opts?: { jobId?: string }) {
-  try {
-    return await getQueue(name).add(name, data as object, {
-      jobId: opts?.jobId,
-    });
-  } catch (err) {
-    console.warn("enqueue_failed", name, err);
-    return null;
-  }
+  return getQueue(name).add(name, data as object, {
+    jobId: opts?.jobId,
+  });
 }
 
 export function queueEvents(name: string) {
