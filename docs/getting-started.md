@@ -107,7 +107,22 @@ Open the web application:
 - **Object storage console:** http://localhost:9001
 - **Mailpit inbox:** http://localhost:8025
 
-The normal entry point is `http://localhost` through Nginx. The other addresses are direct local service endpoints for development and troubleshooting.
+The normal entry point is `http://localhost` through Nginx. The full local port map is:
+
+| Service | Local address / port | Purpose |
+|---|---|---|
+| Nginx | `http://localhost` (80) | Main browser entry point and reverse proxy |
+| Next.js web | `http://localhost:3000` | Direct frontend development access |
+| Express API | `http://localhost:4000` | REST API, health checks and OpenAPI docs |
+| PostgreSQL | `localhost:5432` | Local application database |
+| Redis | `localhost:6379` | BullMQ, rate limits, realtime pub/sub and report queue |
+| FastAPI analytics | `http://localhost:8001` | Analytics HTTP API |
+| S3-compatible storage API | `http://localhost:9000` | Local object-storage endpoint |
+| Storage console | `http://localhost:9001` | Local S3-compatible storage administration |
+| Mailpit SMTP | `localhost:1025` | Local outgoing mail catcher |
+| Mailpit inbox | `http://localhost:8025` | View emails captured during local testing |
+
+These ports are published on your local computer for development. Do not expose PostgreSQL, Redis, or the storage console to a public network.
 
 ## 6. Sign in with the local demo accounts
 
