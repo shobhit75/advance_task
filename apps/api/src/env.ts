@@ -13,6 +13,7 @@ export const env = {
   smtpPort: Number(process.env.SMTP_PORT || 1025),
   smtpFrom: process.env.SMTP_FROM || "noreply@atlas.local",
   seedOnStart: (process.env.SEED_ON_START || "true") === "true",
+  enableWorkers: process.env.ENABLE_WORKERS === "true",
   nodeEnv: process.env.NODE_ENV || "development",
   stripeEnabled: process.env.FEATURE_SUBSCRIPTIONS === "true",
   webOrigin: process.env.WEB_ORIGIN || "http://localhost",
