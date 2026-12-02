@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/api-reliability-security]
   pull_request:
 
 permissions:
