@@ -39,7 +39,7 @@ cd advance_task
 1. Open the [WorkSphere repository](https://github.com/shobhit75/advance_task).
 2. Select the `fix/api-reliability-security` branch from the branch selector.
 3. Select **Code → Download ZIP**.
-4. Extract the ZIP, then open a terminal in the extracted `advance_task` folder.
+4. Extract the ZIP. GitHub normally names the extracted folder `advance_task-fix-api-reliability-security` (the exact name may vary); open a terminal in that extracted repository folder.
 
 Do not download the default `main` branch while this pull request is still unmerged if you want the setup described in this guide.
 
