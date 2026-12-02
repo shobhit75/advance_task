@@ -10,6 +10,12 @@ async function handleEmail(job: Job) {
   await sendMail(to, subject, text);
 }
 
+async function handleActivity(job: Job) {
+  const { organisationId, payload } = job.data;
+  if (!organisationId || !payload) return;
+  await publishRealtime(organisationId, "activity.created", payload);
+}
+
 async function handleNotify(job: Job) {
   const { organisationId, userId, title, body } = job.data;
   if (!userId) return;
@@ -81,9 +87,11 @@ async function handleOutbox(_job: Job) {
     for (const row of pending.rows) {
       try {
         const queueName =
-          row.topic.startsWith("task") || row.topic.startsWith("comment")
-            ? "webhooks"
-            : "notify";
+          row.topic === "activity.created"
+            ? "activity"
+            : row.topic.startsWith("task") || row.topic.startsWith("comment")
+              ? "webhooks"
+              : "notify";
         await enqueue(
           queueName,
           { ...row.payload, event: row.topic },
@@ -109,6 +117,7 @@ export function startWorkers() {
   const handlers: Record<string, (job: Job) => Promise<void>> = {
     email: handleEmail,
     notify: handleNotify,
+    activity: handleActivity,
     workflow: handleWorkflow,
     webhooks: handleWebhooks,
     outbox: handleOutbox,
