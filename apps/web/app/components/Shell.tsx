@@ -22,7 +22,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const token = localStorage.getItem("accessToken");
     if (!token) return;
-    const socket = io("/", { auth: { token }, path: "/socket.io" });
+    const socket = io(process.env.NEXT_PUBLIC_WS_URL || "/", { auth: { token }, path: "/socket.io" });
     socket.on("notification.created", (n: { title: string }) => setNote(n.title));
     socket.on("task.updated", () => setNote("Board updated"));
     return () => {
