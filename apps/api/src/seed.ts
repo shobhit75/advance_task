@@ -35,7 +35,7 @@ export async function seed() {
   );
   const auditor = await query(
     `INSERT INTO users (email, password_hash, name) VALUES ($1,$2,$3) RETURNING id`,
-    ["auditor@acme.local", "passwordHash", "Riley Auditor"]
+    ["auditor@acme.local", passwordHash, "Riley Auditor"]
   );
   const outsider = await query(
     `INSERT INTO users (email, password_hash, name) VALUES ($1,$2,$3) RETURNING id`,
