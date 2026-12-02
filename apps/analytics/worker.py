@@ -9,6 +9,8 @@ from redis import Redis
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgres://atlas_readonly:atlas_ro_password@localhost:5432/atlas")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
+REPORT_QUEUE = "reports"
+REPORT_PROCESSING = "reports:processing"
 
 
 def process_org(organisation_id: str) -> None:
@@ -41,17 +43,22 @@ def process_org(organisation_id: str) -> None:
 
 def main() -> None:
     redis = Redis.from_url(REDIS_URL, decode_responses=True)
-    print("analytics worker listening on reports list")
+    print("analytics worker listening on Redis reports queue")
     while True:
-        item = redis.brpop("reports", timeout=5)
+        # Atomically move a queued report into a processing list. This prevents
+        # loss between dequeue and completion; on failure it is requeued.
+        item = redis.brpoplpush(REPORT_QUEUE, REPORT_PROCESSING, timeout=5)
         if not item:
             continue
         try:
-            data = json.loads(item[1])
+            data = json.loads(item)
             process_org(data["organisationId"])
+            redis.lrem(REPORT_PROCESSING, 1, item)
         except Exception as exc:  # noqa: BLE001
             print("report_failed", exc)
-            time.sleep(1)
+            redis.lrem(REPORT_PROCESSING, 1, item)
+            redis.lpush(REPORT_QUEUE, item)
+            time.sleep(2)
 
 
 if __name__ == "__main__":
