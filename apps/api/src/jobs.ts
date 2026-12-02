@@ -1,6 +1,6 @@
 import { Worker, Job } from "bullmq";
 import { connection, enqueue } from "./queue";
-import { query } from "./db";
+import { query, withTx } from "./db";
 import { sendMail } from "./mail";
 import { publishRealtime } from "./realtime";
 import { signWebhook } from "./crypto";
@@ -8,6 +8,12 @@ import { signWebhook } from "./crypto";
 async function handleEmail(job: Job) {
   const { to, subject, text } = job.data;
   await sendMail(to, subject, text);
+}
+
+async function handleActivity(job: Job) {
+  const { organisationId, payload } = job.data;
+  if (!organisationId || !payload) return;
+  await publishRealtime(organisationId, "activity.created", payload);
 }
 
 async function handleNotify(job: Job) {
@@ -63,34 +69,68 @@ async function handleWebhooks(job: Job) {
   }
 }
 
+/**
+ * Claim, enqueue and mark rows while holding row locks. BullMQ job IDs derived
+ * from the outbox UUID make a retry idempotent if Redis accepted a job but the
+ * PostgreSQL transaction later failed. SKIP LOCKED permits multiple pollers.
+ */
 async function handleOutbox(_job: Job) {
-  const pending = await query(`SELECT * FROM outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 50`);
-  for (const row of pending.rows) {
-    try {
-      await enqueue(row.topic.startsWith("task") || row.topic.startsWith("comment") ? "webhooks" : "notify", {
-        ...row.payload,
-        event: row.topic,
-      });
-      await query(`UPDATE outbox SET published_at = now() WHERE id = $1`, [row.id]);
-    } catch (err: any) {
-      await query(`UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1`, [row.id, String(err)]);
-    }
-  }
-}
+  await withTx(async (client) => {
+    const pending = await client.query(
+      `SELECT id, topic, payload FROM outbox
+       WHERE published_at IS NULL
+       ORDER BY created_at
+       LIMIT 50
+       FOR UPDATE SKIP LOCKED`
+    );
 
-async function handleReports(job: Job) {
-  // Analytics worker consumes Redis reports queue; this Node worker no-ops if Python handles it.
-  console.log("report job acknowledged", job.id);
+    for (const row of pending.rows) {
+      try {
+        const queueName =
+          row.topic === "activity.created"
+            ? "activity"
+            : row.topic.startsWith("task") || row.topic.startsWith("comment")
+              ? "webhooks"
+              : "notify";
+        const jobData =
+          queueName === "activity"
+            ? {
+                organisationId: row.payload.organisationId,
+                payload: row.payload.payload ?? row.payload,
+              }
+            : queueName === "webhooks"
+              ? {
+                  organisationId: row.payload.organisationId,
+                  event: row.topic,
+                  payload: row.payload.task ?? row.payload.comment ?? row.payload.payload ?? row.payload,
+                }
+              : { ...row.payload, event: row.topic };
+
+        await enqueue(queueName, jobData, { jobId: `outbox-${row.id}` });
+        await client.query(
+          `UPDATE outbox SET published_at = now(), last_error = NULL WHERE id = $1`,
+          [row.id]
+        );
+      } catch (err) {
+        await client.query(
+          `UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1`,
+          [row.id, String(err)]
+        );
+      }
+    }
+  });
 }
 
 export function startWorkers() {
+  // Reports are owned by the Python analytics worker, which consumes the
+  // Redis "reports" list. Do not register a BullMQ no-op consumer here.
   const handlers: Record<string, (job: Job) => Promise<void>> = {
     email: handleEmail,
     notify: handleNotify,
+    activity: handleActivity,
     workflow: handleWorkflow,
     webhooks: handleWebhooks,
     outbox: handleOutbox,
-    reports: handleReports,
   };
   return Object.entries(handlers).map(
     ([name, processor]) =>
@@ -109,7 +149,13 @@ export function startWorkers() {
 
 export async function pollOutboxForever() {
   for (;;) {
-    await handleOutbox({ data: {} } as Job);
+    try {
+      await handleOutbox({ data: {} } as Job);
+    } catch (error) {
+      // Keep the long-running worker alive through transient database/Redis
+      // outages. Pending rows remain unpublished and are retried next cycle.
+      console.error("outbox_poll_failed", error);
+    }
     await new Promise((r) => setTimeout(r, 4000));
   }
 }

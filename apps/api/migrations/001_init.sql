@@ -255,7 +255,12 @@ BEGIN
 END
 $$;
 
-GRANT CONNECT ON DATABASE atlas TO atlas_readonly;
+-- Managed Postgres providers may use a database name other than "atlas".
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO atlas_readonly', current_database());
+END
+$$;
 GRANT USAGE ON SCHEMA public TO atlas_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO atlas_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO atlas_readonly;

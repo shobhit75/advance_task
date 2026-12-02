@@ -1,9 +1,17 @@
 import { query } from "./db";
 import { hashPassword } from "./crypto";
 
-const PASSWORD = "Password123!";
+const PASSWORD =
+  process.env.DEMO_SEED_PASSWORD ||
+  (process.env.NODE_ENV === "production" ? "" : "Password123!");
 
 export async function seed() {
+  if (PASSWORD.length < 12) {
+    throw new Error(
+      "Set DEMO_SEED_PASSWORD to at least 12 characters before enabling SEED_ON_START in production"
+    );
+  }
+
   const existing = await query(`SELECT 1 FROM users WHERE email = $1`, ["admin@atlas.local"]);
   if (existing.rowCount) return;
 
@@ -61,8 +69,16 @@ export async function seed() {
     [orgId, "Website Launch", "website-launch", "Public launch of the customer portal", owner.rows[0].id]
   );
   const projectId = project.rows[0].id;
-  await query(`INSERT INTO project_members (organisation_id, project_id, user_id) VALUES ($1,$2,$3)`, [orgId, projectId, pm.rows[0].id]);
-  await query(`INSERT INTO project_members (organisation_id, project_id, user_id) VALUES ($1,$2,$3)`, [orgId, projectId, member.rows[0].id]);
+  await query(`INSERT INTO project_members (organisation_id, project_id, user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [
+    orgId,
+    projectId,
+    pm.rows[0].id,
+  ]);
+  await query(`INSERT INTO project_members (organisation_id, project_id, user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [
+    orgId,
+    projectId,
+    member.rows[0].id,
+  ]);
 
   const milestone = await query(
     `INSERT INTO milestones (organisation_id, project_id, name, due_date, status) VALUES ($1,$2,$3,$4,'in_progress') RETURNING id`,
@@ -103,5 +119,5 @@ export async function seed() {
   );
   await query(`INSERT INTO feature_flags (key, enabled) VALUES ('subscriptions', false) ON CONFLICT DO NOTHING`);
   await query(`INSERT INTO notification_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, [member.rows[0].id]);
-  console.log("seeded demo users (password Password123!)");
+  console.log("seeded demo users with the configured DEMO_SEED_PASSWORD");
 }

@@ -1,7 +1,8 @@
 import jwt from "jsonwebtoken";
+import { randomUUID } from "crypto";
 import { NextFunction, Response } from "express";
 import { env } from "./env";
-import { query } from "./db";
+import { query, withTx } from "./db";
 import { randomToken, sha256, verifyPassword } from "./crypto";
 import { AuthedRequest, AuthUser } from "./types";
 import { can, effectiveRole, Role } from "./rbac";
@@ -22,7 +23,7 @@ export function signAccess(user: AuthUser) {
 
 export async function issueRefresh(userId: string, familyId?: string) {
   const raw = randomToken();
-  const family = familyId || randomToken();
+  const family = familyId || randomUUID();
   const expires = new Date(Date.now() + env.refreshTtl * 1000);
   await query(
     `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at) VALUES ($1,$2,$3,$4)`,
@@ -31,39 +32,65 @@ export async function issueRefresh(userId: string, familyId?: string) {
   return { raw, family, expires };
 }
 
+/**
+ * Lock the presented token before checking/replacing it. A concurrent refresh
+ * waits on this row; it then observes replaced_by and revokes the token family.
+ * The replacement insert and old-token update commit or roll back together.
+ */
 export async function rotateRefresh(presented: string, req: AuthedRequest) {
   const hash = sha256(presented);
-  const found = await query(
-    `SELECT * FROM refresh_tokens WHERE token_hash = $1`,
-    [hash]
-  );
-  const token = found.rows[0];
-  if (!token) {
-    throw Object.assign(new Error("invalid_refresh"), { status: 401 });
+  const result = await withTx(async (client) => {
+    const found = await client.query(
+      `SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`,
+      [hash]
+    );
+    const token = found.rows[0];
+    if (!token) return { error: "invalid_refresh" as const };
+
+    if (token.revoked_at || token.replaced_by) {
+      await client.query(
+        `UPDATE refresh_tokens SET revoked_at = now()
+         WHERE family_id = $1 AND revoked_at IS NULL`,
+        [token.family_id]
+      );
+      await writeAudit(client, {
+        actorId: token.user_id,
+        action: "auth.refresh_reuse",
+        resourceType: "refresh_token",
+        resourceId: token.id,
+        ip: req.ip,
+        userAgent: req.get("user-agent") || "",
+      });
+      return { error: "refresh_reuse_detected" as const };
+    }
+
+    if (new Date(token.expires_at) <= new Date()) {
+      return { error: "refresh_expired" as const };
+    }
+
+    const raw = randomToken();
+    const expires = new Date(Date.now() + env.refreshTtl * 1000);
+    const inserted = await client.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [token.user_id, sha256(raw), token.family_id, expires.toISOString()]
+    );
+    await client.query(
+      `UPDATE refresh_tokens
+       SET revoked_at = now(), replaced_by = $1
+       WHERE id = $2 AND revoked_at IS NULL AND replaced_by IS NULL`,
+      [inserted.rows[0].id, token.id]
+    );
+    return {
+      userId: token.user_id as string,
+      refresh: { raw, family: token.family_id, expires },
+    };
+  });
+
+  if ("error" in result) {
+    throw Object.assign(new Error(result.error), { status: 401 });
   }
-  if (token.revoked_at || token.replaced_by) {
-    await query(`UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL`, [
-      token.family_id,
-    ]);
-    await writeAudit(null, {
-      actorId: token.user_id,
-      action: "auth.refresh_reuse",
-      resourceType: "refresh_token",
-      resourceId: token.id,
-      ip: req.ip,
-      userAgent: req.get("user-agent") || "",
-    });
-    throw Object.assign(new Error("refresh_reuse_detected"), { status: 401 });
-  }
-  if (new Date(token.expires_at) < new Date()) {
-    throw Object.assign(new Error("refresh_expired"), { status: 401 });
-  }
-  const next = await issueRefresh(token.user_id, token.family_id);
-  await query(`UPDATE refresh_tokens SET revoked_at = now(), replaced_by = (SELECT id FROM refresh_tokens WHERE token_hash = $1) WHERE id = $2`, [
-    sha256(next.raw),
-    token.id,
-  ]);
-  return { userId: token.user_id as string, refresh: next };
+  return result;
 }
 
 export async function loadUser(userId: string, organisationId?: string | null): Promise<AuthUser | null> {

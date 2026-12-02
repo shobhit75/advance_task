@@ -1,4 +1,7 @@
+import logging
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,6 +18,30 @@ JWT_ACCESS_SECRET = os.getenv("JWT_ACCESS_SECRET", "dev-access-secret-change-me"
 
 app = FastAPI(title="WorkSphere Analytics", version="1.0.0")
 redis = Redis.from_url(REDIS_URL, decode_responses=True)
+
+
+def run_report_worker() -> None:
+    """Keep the demo report consumer alive alongside the free web service."""
+    from worker import main as report_worker_main
+
+    while True:
+        try:
+            report_worker_main()
+        except Exception:
+            logging.exception("analytics_report_worker_stopped; retrying in 5 seconds")
+            time.sleep(5)
+
+
+@app.on_event("startup")
+def start_embedded_report_worker() -> None:
+    if os.getenv("ENABLE_REPORT_WORKER", "false").lower() == "true":
+        thread = threading.Thread(
+            target=run_report_worker,
+            name="worksphere-report-worker",
+            daemon=True,
+        )
+        thread.start()
+        logging.info("embedded analytics report worker started")
 
 
 def db():

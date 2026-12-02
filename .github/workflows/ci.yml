@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/api-reliability-security]
   pull_request:
 
 permissions:
@@ -34,5 +34,94 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: cp .env.example .env
       - run: docker compose config --quiet
       - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+      - run: docker compose build api web analytics
+      - name: Start local Compose stack
+        run: docker compose up -d
+      - name: Smoke-test local services and authenticated analytics
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          on_error() {
+            status=$?
+            echo "WorkSphere Compose smoke test failed (exit $status). Container state and recent service logs follow."
+            docker compose ps || true
+            docker compose logs --no-color --tail=150 postgres redis minio api worker analytics analytics-worker web nginx || true
+            exit "$status"
+          }
+          trap on_error ERR
+
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --silent --show-error --fail http://localhost:4000/readyz >/dev/null 2>&1 \
+              && curl --silent --show-error --fail http://localhost:8001/healthz >/dev/null 2>&1 \
+              && curl --silent --show-error --fail http://localhost:3000/ >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose ps
+            docker compose logs --no-color --tail=120 postgres redis api analytics web
+            exit 1
+          fi
+
+          login="$(curl --silent --show-error --fail \
+            -H 'content-type: application/json' \
+            --data '{"email":"owner@acme.local","password":"Password123!"}' \
+            http://localhost:4000/v1/auth/login)"
+          token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])' <<< "$login")"
+          refresh_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["refreshToken"])' <<< "$login")"
+          org_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["user"]["organisationId"])' <<< "$login")"
+          test -n "$token"
+          test -n "$refresh_token"
+          test -n "$org_id"
+
+          # Verify direct analytics access and refresh-token rotation/reuse detection.
+          curl --silent --show-error --fail \
+            -H "Authorization: Bearer $token" \
+            "http://localhost:8001/v1/org/$org_id/workload" >/dev/null
+          rotated="$(curl --silent --show-error --fail \
+            -H 'content-type: application/json' \
+            --data "{\"refreshToken\":\"$refresh_token\"}" \
+            http://localhost:4000/v1/auth/refresh)"
+          rotated_refresh="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["refreshToken"])' <<< "$rotated")"
+          test -n "$rotated_refresh"
+          reuse_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            -H 'content-type: application/json' \
+            --data "{\"refreshToken\":\"$refresh_token\"}" \
+            http://localhost:4000/v1/auth/refresh)"
+          test "$reuse_status" = "401"
+
+          # Create a project to verify the activity write and database outbox.
+          project="$(curl --silent --show-error --fail \
+            -H 'content-type: application/json' \
+            -H "Authorization: Bearer $token" \
+            --data '{"name":"CI Smoke Project","slug":"ci-smoke-project","description":"CI integration smoke test"}' \
+            http://localhost:4000/v1/projects)"
+          project_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$project")"
+          test -n "$project_id"
+          task="$(curl --silent --show-error --fail \
+            -H 'content-type: application/json' \
+            -H "Authorization: Bearer $token" \
+            --data "{\"projectId\":\"$project_id\",\"title\":\"CI smoke task\"}" \
+            http://localhost:4000/v1/tasks)"
+          test -n "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "$task")"
+
+          outbox_published=0
+          for attempt in $(seq 1 20); do
+            outbox_published="$(docker compose exec -T postgres psql -U atlas -d atlas -Atc \
+              "SELECT count(DISTINCT topic) FROM outbox WHERE topic IN ('activity.created','task.created') AND published_at IS NOT NULL;")"
+            if [ "$outbox_published" -ge 2 ]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$outbox_published" -ge 2
+          curl --silent --show-error --fail http://localhost/ >/dev/null
+      - name: Stop local Compose stack
+        if: always()
+        run: docker compose down -v
