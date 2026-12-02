@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { randomUUID } from "crypto";
 import { NextFunction, Response } from "express";
 import { env } from "./env";
 import { query, withTx } from "./db";
@@ -22,7 +23,7 @@ export function signAccess(user: AuthUser) {
 
 export async function issueRefresh(userId: string, familyId?: string) {
   const raw = randomToken();
-  const family = familyId || randomToken();
+  const family = familyId || randomUUID();
   const expires = new Date(Date.now() + env.refreshTtl * 1000);
   await query(
     `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at) VALUES ($1,$2,$3,$4)`,
