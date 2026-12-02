@@ -80,8 +80,8 @@ async function handleOutbox(_job: Job) {
       `SELECT id, topic, payload FROM outbox
        WHERE published_at IS NULL
        ORDER BY created_at
-       FOR UPDATE SKIP LOCKED
-       LIMIT 50`
+       LIMIT 50
+       FOR UPDATE SKIP LOCKED`
     );
 
     for (const row of pending.rows) {
