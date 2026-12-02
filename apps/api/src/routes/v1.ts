@@ -25,6 +25,25 @@ import { env } from "../env";
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 export const v1 = Router();
 
+/**
+ * Express 4 does not automatically forward rejected promises from async route
+ * handlers to the error middleware. Wrap async handlers at registration time
+ * so thrown/rejected errors become normal Express errors instead of unhandled
+ * rejections that can terminate the API process.
+ */
+function forwardAsync(handler: any) {
+  if (handler?.constructor?.name !== "AsyncFunction") return handler;
+  return (req: any, res: any, next: any) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  };
+}
+
+for (const method of ["get", "post", "put", "patch", "delete", "options", "head"] as const) {
+  const register = (v1[method] as any).bind(v1);
+  (v1 as any)[method] = (path: string, ...handlers: any[]) =>
+    register(path, ...handlers.map(forwardAsync));
+}
+
 function orgId(req: AuthedRequest) {
   return req.user!.organisationId as string;
 }
