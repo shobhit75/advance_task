@@ -9,6 +9,7 @@ import { pool } from "./db";
 import { connection } from "./queue";
 import { randomUUID } from "crypto";
 import { ZodError } from "zod";
+import { rateLimit } from "./rate-limit";
 
 export function createApp() {
   const app = express();
@@ -41,6 +42,12 @@ export function createApp() {
   });
   app.use("/v1/docs", swaggerUi.serve, swaggerUi.setup(openapi));
   app.get("/v1/openapi.json", (_req, res) => res.json(openapi));
+
+  // Shared Redis limits apply across all API replicas.
+  app.use("/v1/auth/login", rateLimit({ name: "login", limit: 10, windowMs: 15 * 60 * 1000 }));
+  app.use("/v1/auth/refresh", rateLimit({ name: "refresh", limit: 30, windowMs: 15 * 60 * 1000 }));
+  app.use("/v1/invitations", rateLimit({ name: "invitations", limit: 20, windowMs: 15 * 60 * 1000 }));
+
   app.use("/v1", v1);
   app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error({ requestId: res.getHeader("x-request-id"), path: req.path, error: err });
