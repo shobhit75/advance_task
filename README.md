@@ -31,6 +31,10 @@ Organisation membership is the data boundary. API queries, relational constraint
 
 The production Compose overlay expects real secrets and TLS certificates under `infra/certs`. Configure off-host encrypted PostgreSQL and object storage backups, monitoring, restricted network access, and a tested restore procedure before production use. The operational diagrams, incident triage, recovery steps and staging drills are documented in [incident response](docs/incident-response.md).
 
+## Free demo deployment
+
+A Render + Neon + Upstash demo blueprint is provided in [deploy-render-free.md](docs/deploy-render-free.md). It is intended for low-traffic demos only: free Render services sleep when idle, the embedded workers stop with their host services, and hosted object storage and email delivery are not configured.
+
 ## Exceptional submission guide
 
 The implementation covers the required architecture dimensions: React/Next.js/TypeScript and a role-specific console; modular Node.js/Express REST APIs; normalized PostgreSQL migrations and composite tenant constraints; password authentication, refresh-token rotation and RBAC; FastAPI/Pydantic-compatible analytics and pandas processing; Redis/BullMQ workers with retryable side effects; email, S3-compatible storage, calendar, webhook and subscription-sandbox integrations; Docker Compose environments; GitHub Actions CI; layered tests; OpenAPI/Swagger; HTTPS production overlay, health/readiness and metrics; and architecture plus incident-response runbooks.
