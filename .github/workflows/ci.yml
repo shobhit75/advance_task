@@ -38,3 +38,40 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
       - run: docker compose build api web analytics
+      - name: Start local Compose stack
+        run: docker compose up -d
+      - name: Smoke-test local services and authenticated analytics
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --silent --show-error --fail http://localhost:4000/readyz >/dev/null 2>&1 \
+              && curl --silent --show-error --fail http://localhost:8001/healthz >/dev/null 2>&1 \
+              && curl --silent --show-error --fail http://localhost:3000/ >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose ps
+            docker compose logs --no-color --tail=120 postgres redis api analytics web
+            exit 1
+          fi
+
+          login="$(curl --silent --show-error --fail \
+            -H 'content-type: application/json' \
+            --data '{"email":"owner@acme.local","password":"Password123!"}' \
+            http://localhost:4000/v1/auth/login)"
+          token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])' <<< "$login")"
+          org_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["user"]["organisationId"])' <<< "$login")"
+          test -n "$token"
+          test -n "$org_id"
+          curl --silent --show-error --fail \
+            -H "Authorization: Bearer $token" \
+            "http://localhost:8001/v1/org/$org_id/workload" >/dev/null
+          curl --silent --show-error --fail http://localhost/ >/dev/null
+      - name: Stop local Compose stack
+        if: always()
+        run: docker compose down -v
