@@ -149,7 +149,13 @@ export function startWorkers() {
 
 export async function pollOutboxForever() {
   for (;;) {
-    await handleOutbox({ data: {} } as Job);
+    try {
+      await handleOutbox({ data: {} } as Job);
+    } catch (error) {
+      // Keep the long-running worker alive through transient database/Redis
+      // outages. Pending rows remain unpublished and are retried next cycle.
+      console.error("outbox_poll_failed", error);
+    }
     await new Promise((r) => setTimeout(r, 4000));
   }
 }
