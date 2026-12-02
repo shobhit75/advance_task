@@ -92,11 +92,21 @@ async function handleOutbox(_job: Job) {
             : row.topic.startsWith("task") || row.topic.startsWith("comment")
               ? "webhooks"
               : "notify";
-        await enqueue(
-          queueName,
-          { ...row.payload, event: row.topic },
-          { jobId: `outbox-${row.id}` }
-        );
+        const jobData =
+          queueName === "activity"
+            ? {
+                organisationId: row.payload.organisationId,
+                payload: row.payload.payload ?? row.payload,
+              }
+            : queueName === "webhooks"
+              ? {
+                  organisationId: row.payload.organisationId,
+                  event: row.topic,
+                  payload: row.payload.task ?? row.payload.comment ?? row.payload.payload ?? row.payload,
+                }
+              : { ...row.payload, event: row.topic };
+
+        await enqueue(queueName, jobData, { jobId: `outbox-${row.id}` });
         await client.query(
           `UPDATE outbox SET published_at = now(), last_error = NULL WHERE id = $1`,
           [row.id]
