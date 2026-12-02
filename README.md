@@ -13,7 +13,7 @@ WorkSphere is a multi-tenant project management and workflow automation platform
 
 3. Open `http://localhost` for WorkSphere. The local stack also exposes the API on port 4000, analytics on 8001, MinIO console on 9001 and Mailpit on 8025.
 
-Local demo accounts use `Password123!`: `admin@atlas.local`, `owner@acme.local`, `pm@acme.local`, `member@acme.local`, and `auditor@acme.local`. Demo seeding is for local development only; production disables seeding.
+Local demo accounts use `Password123!`: `admin@atlas.local`, `owner@acme.local`, `pm@acme.local`, `member@acme.local`, and `auditor@acme.local`. The Render demo blueprint seeds the same accounts with the private `DEMO_SEED_PASSWORD` you provide; turn `SEED_ON_START` off after the first successful seed.
 
 ## Services
 
