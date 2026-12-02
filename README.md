@@ -2,18 +2,37 @@
 
 WorkSphere is a multi-tenant project management and workflow automation platform for organisations, teams, projects, tasks, collaboration and reports. The application is split into a Next.js web console, versioned Express API, PostgreSQL, Redis-backed workers and a FastAPI analytics service.
 
-## Start locally with Docker
+## Get started locally
 
-1. Copy `.env.example` to `.env` and change secrets before using any non-local environment.
-2. Start the stack:
+The fastest way to try WorkSphere is Docker Compose. You need Git and Docker Desktop (Windows with the WSL 2 backend) or Docker Engine with Compose v2 on macOS/Linux.
 
-   ```sh
-   docker compose up --build
-   ```
+The current setup is on the `fix/api-reliability-security` branch while its pull request is under review. Clone that branch:
 
-3. Open `http://localhost` for WorkSphere. The local stack also exposes the API on port 4000, analytics on 8001, MinIO console on 9001 and Mailpit on 8025.
+```bash
+git clone --branch fix/api-reliability-security --single-branch https://github.com/shobhit75/advance_task.git
+cd advance_task
+```
 
-Local demo accounts use `Password123!`: `admin@atlas.local`, `owner@acme.local`, `pm@acme.local`, `member@acme.local`, and `auditor@acme.local`. The Render demo blueprint seeds the same accounts with the private `DEMO_SEED_PASSWORD` you provide; turn `SEED_ON_START` off after the first successful seed.
+Create the local environment file and start all services:
+
+**Windows PowerShell**
+```powershell
+Copy-Item .env.example .env
+docker compose up --build -d
+```
+
+**macOS / Linux**
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+Open **http://localhost** after the containers start. Check their status with `docker compose ps` and follow startup logs with `docker compose logs -f api worker analytics analytics-worker web nginx`.
+
+The sample local demo accounts use `Password123!`: `admin@atlas.local`, `owner@acme.local`, `pm@acme.local`, `member@acme.local`, `auditor@acme.local`, and `owner@other.local`. This shared password is for local development only. Never expose a local instance publicly with sample credentials.
+
+See the full [download and local run guide](docs/getting-started.md) for prerequisites, ZIP download instructions, ports, demo walkthrough, stopping/resetting the stack, verification commands, and troubleshooting.
+
 
 ## Services
 
